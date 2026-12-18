@@ -1,0 +1,21 @@
+"""MSI App Player-inspired dark gaming palette and UI helpers."""
+
+BG_DARK = "#0D1117"
+BG_PANEL = "#151B24"
+BG_CARD = "#1C2430"
+BG_CARD_ALT = "#232D3B"
+BORDER = "#2B3647"
+
+ACCENT_CYAN = "#00D4FF"
+ACCENT_CRIMSON = "#FF4655"
+ACCENT_AMBER = "#F59E0B"
+ACCENT_GREEN = "#2EA043"
+ACCENT_PURPLE = "#A855F7"
+
+TEXT_PRIMARY = "#E6EDF3"
+TEXT_MUTED = "#8B949E"
+
+FONT_TITLE = ("Segoe UI", 13, "bold")
+FONT_LABEL = ("Segoe UI", 11)
+FONT_SMALL = ("Segoe UI", 10)
+FONT_MONO = ("Consolas", 11, "bold")

@@ -1,0 +1,101 @@
+name: Build WebDriverAgent IPA (iOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      wda_version:
+        description: "Appium WebDriverAgent tag or branch (default main)"
+        required: false
+        default: "main"
+      bundle_id:
+        description: "Optional custom Bundle ID when signing (e.g. com.yourteam.WebDriverAgentRunner)"
+        required: false
+        default: ""
+  push:
+    paths:
+      - ".github/workflows/build-wda-ipa.yml"
+
+jobs:
+  build-wda-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Check Xcode
+        run: xcodebuild -version
+
+      - name: Clone Appium WebDriverAgent
+        run: |
+          git clone --depth 1 --branch "${{ inputs.wda_version || 'main' }}" https://github.com/appium/WebDriverAgent.git wda-src
+
+      - name: Build WebDriverAgentRunner (unsigned for Esign / Sideloadly)
+        working-directory: wda-src
+        run: |
+          xcodebuild clean build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -destination "generic/platform=iOS" \
+            -configuration Release \
+            -derivedDataPath ../wda-derived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0
+
+      - name: Package WebDriverAgentRunner-unsigned.ipa
+        run: |
+          mkdir -p out Payload
+          APP_PATH=$(find wda-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "WebDriverAgentRunner-Runner.app" -print -quit)
+          test -n "$APP_PATH"
+          cp -R "$APP_PATH" Payload/
+          zip -qry out/WebDriverAgentRunner-unsigned.ipa Payload
+          ls -lh out/WebDriverAgentRunner-unsigned.ipa
+
+      - name: Sign IPA if certificate Secrets are configured
+        if: ${{ secrets.IOS_P12_BASE64 != '' && secrets.IOS_PROVISION_BASE64 != '' }}
+        env:
+          P12_B64: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASS: ${{ secrets.IOS_P12_PASSWORD }}
+          PROV_B64: ${{ secrets.IOS_PROVISION_BASE64 }}
+          CUSTOM_BID: ${{ inputs.bundle_id || secrets.WDA_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASS="pcmios_temp_keychain"
+          echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$PROV_B64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+          CERT_NAME=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | head -n 1 | sed -E 's/.*"(.+)"/\1/')
+          test -n "$CERT_NAME"
+
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/entitlements.plist"
+
+          APP_DIR="Payload/WebDriverAgentRunner-Runner.app"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$APP_DIR/embedded.mobileprovision"
+
+          if [ -n "$CUSTOM_BID" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $CUSTOM_BID" "$APP_DIR/Info.plist"
+          fi
+
+          # Strip Simulator/non-device binaries if any & sign frameworks + nested bundles + runner
+          find "$APP_DIR" \( -name "*.framework" -o -name "*.dylib" -o -name "*.xctest" \) -print0 | while IFS= read -r -d '' item; do
+            codesign --force --sign "$CERT_NAME" --keychain "$KEYCHAIN_PATH" "$item"
+          done
+          codesign --force --sign "$CERT_NAME" --entitlements "$RUNNER_TEMP/entitlements.plist" --keychain "$KEYCHAIN_PATH" "$APP_DIR"
+
+          zip -qry out/WebDriverAgentRunner-signed.ipa Payload
+          ls -lh out/WebDriverAgentRunner-signed.ipa
+
+      - name: Upload IPA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebDriverAgentRunner-ipa
+          path: out/*.ipa
+          retention-days: 30

@@ -1,0 +1,39 @@
+# Build outputs & binaries
+build/
+dist/
+dist_build/
+runtime/
+*.exe
+*.ipa
+*.app/
+*.dSYM/
+
+# Signing certificates & provisioning profiles (NEVER commit secrets)
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+
+# Logs & local scratch probes
+*.log
+*.png
+*.jpg
+*.jpeg
+activate_test.py
+av_check.py
+bench.py
+bench2.py
+bench3.py
+iphone_mirror.py
+probe.py
+qt_probe.py
+usb_probe.py
+blobswap-main*/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
