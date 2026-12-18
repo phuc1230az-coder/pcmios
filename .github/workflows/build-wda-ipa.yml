@@ -51,7 +51,6 @@ jobs:
           ls -lh out/WebDriverAgentRunner-unsigned.ipa
 
       - name: Sign IPA if certificate Secrets are configured
-        if: ${{ secrets.IOS_P12_BASE64 != '' && secrets.IOS_PROVISION_BASE64 != '' }}
         env:
           P12_B64: ${{ secrets.IOS_P12_BASE64 }}
           P12_PASS: ${{ secrets.IOS_P12_PASSWORD }}
@@ -59,6 +58,11 @@ jobs:
           CUSTOM_BID: ${{ inputs.bundle_id || secrets.WDA_BUNDLE_ID }}
         run: |
           set -euo pipefail
+          if [ -z "${P12_B64:-}" ] || [ -z "${PROV_B64:-}" ]; then
+            echo "No certificate secrets set; keeping unsigned IPA only (sign locally with Esign/Sideloadly)."
+            exit 0
+          fi
+
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASS="pcmios_temp_keychain"
           echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
@@ -71,7 +75,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
 
-          CERT_NAME=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | head -n 1 | sed -E 's/.*"(.+)"/\1/')
+          CERT_NAME=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -m1 '"' | sed -E 's/.*"(.+)"/\1/')
           test -n "$CERT_NAME"
 
           security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
