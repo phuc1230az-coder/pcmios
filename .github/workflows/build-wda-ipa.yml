@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       wda_version:
-        description: "Appium WebDriverAgent tag or branch (default main)"
+        description: "Appium WebDriverAgent tag or branch (default master)"
         required: false
-        default: "main"
+        default: "master"
       bundle_id:
         description: "Optional custom Bundle ID when signing (e.g. com.yourteam.WebDriverAgentRunner)"
         required: false
@@ -24,22 +24,19 @@ jobs:
 
       - name: Clone Appium WebDriverAgent
         run: |
-          git clone --depth 1 --branch "${{ inputs.wda_version || 'main' }}" https://github.com/appium/WebDriverAgent.git wda-src
+          git clone --depth 1 --branch "${{ inputs.wda_version || 'master' }}" https://github.com/appium/WebDriverAgent.git wda-src
 
       - name: Build WebDriverAgentRunner (unsigned for Esign / Sideloadly)
         working-directory: wda-src
         run: |
           xcodebuild clean build-for-testing \
             -project WebDriverAgent.xcodeproj \
+            -derivedDataPath ../wda-derived \
             -scheme WebDriverAgentRunner \
             -destination "generic/platform=iOS" \
             -configuration Release \
-            -derivedDataPath ../wda-derived \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            IPHONEOS_DEPLOYMENT_TARGET=15.0
+            ARCHS=arm64
 
       - name: Package WebDriverAgentRunner-unsigned.ipa
         run: |
@@ -47,6 +44,8 @@ jobs:
           APP_PATH=$(find wda-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "WebDriverAgentRunner-Runner.app" -print -quit)
           test -n "$APP_PATH"
           cp -R "$APP_PATH" Payload/
+          # Match Appium build-real.sh: strip top-level runner Frameworks so device XCTest libs resolve cleanly
+          rm -rf Payload/WebDriverAgentRunner-Runner.app/Frameworks
           zip -qry out/WebDriverAgentRunner-unsigned.ipa Payload
           ls -lh out/WebDriverAgentRunner-unsigned.ipa
 
